@@ -1,3 +1,5 @@
+import pytest
+
 from app.converters.registry import get_converter_for_font, normalize_font_name
 from app.pdf.inspector import TextSpan
 from app.pdf.layout_reconstructor import group_spans_into_paragraphs
@@ -44,29 +46,66 @@ def test_brh_kannada_rn_verified_words_and_mixed_digits() -> None:
     assert conv.convert("gÁªÀÄ¸ÀAzÀæzÀ").unicode_text == "ರಾಮಸಂದ್ರದ"
 
 
+@pytest.mark.parametrize(
+    ("legacy", "expected"),
+    [
+        # Arkavattu reordering
+        ("zsÀªÀÄð²æÃ", "ಧರ್ಮಶ್ರೀ"),
+        ("ªÀVðÃPÀgÀt", "ವರ್ಗೀಕರಣ"),
+        ("¥Á±ÀéðzÀ°è", "ಪಾರ್ಶ್ವದಲ್ಲಿ"),
+        # Mahaprana i-form upgrade (ü)
+        ("CªÀ¢üAiÀÄ°è", "ಅವಧಿಯಲ್ಲಿ"),
+        ("UÀdUÀA©üÃgÀ", "ಗಜಗಂಭೀರ"),
+        # Visual joiners (ö, ÷) and split ai/ottakshara
+        ("£À®ªÀvÉÛöÊzÀgÀ", "ನಲವತ್ತೈದರ"),
+        ("vÀ¥ÀÅöà", "ತಪ್ಪು"),
+        ("¨sÀPÀë÷å¨sÉÆÃdåUÀ¼À£Éß®è", "ಭಕ್ಷ್ಯಭೋಜ್ಯಗಳನ್ನೆಲ್ಲ"),
+        ("¥ÀæeÉÔ÷ß", "ಪ್ರಜ್ಞೆ"),
+        # ಮ vs ವ vowel variants & pure virama forms
+        ("ªÉÆzÀ®", "ಮೊದಲ"),
+        ("zÉÃ±ÀªÉÇÃ", "ದೇಶವೋ"),
+        ("UÀAUÀªÀiï", "ಗಂಗಮ್"),
+        ("gÀÆ¥ÁAiÀiï", "ರೂಪಾಯ್"),
+        ("¥sËwAiÀiÁzÀªÉÄÃ¯É", "ಫೌತಿಯಾದಮೇಲೆ"),
+        # Rare consonants & stacked conjuncts
+        ("CAvÀªÀÄÄðTAiÀiÁV", "ಅಂತರ್ಮುಖಿಯಾಗಿ"),
+        ("gÀhÄ¼À", "ಝಳ"),
+        ("czÀæ", "ಛಿದ್ರ"),
+        ("PÀApÃeÉÆÃ¬Ä¸À", "ಕಂಠೀಜೋಯಿಸ"),
+        ("±Á¹ÛçUÀ¼ÀÄ", "ಶಾಸ್ತ್ರಿಗಳು"),
+    ],
+)
+def test_complex_conjuncts_and_rare_glyphs(legacy: str, expected: str) -> None:
+    conv = get_converter_for_font("BRHKannadaRN")
+    assert conv is not None
+    res = conv.convert(legacy)
+    assert res.unicode_text == expected
+    assert res.unmapped_count == 0
+
+
 def test_line_wrap_cluster_rejoining() -> None:
     conv = get_converter_for_font("BRHKannadaRN")
     assert conv is not None
 
-    # Simulates PDF soft line wrap splitting "ನಿಲ್ಲಿಸಿದ" as "¤°" + "\n" + "è¹zÀ"
     spans = [
         TextSpan("¤°", "BRHKannadaRN", 11.0, (0, 0, 20, 12), line_no=0, block_no=0, is_legacy=True),
         TextSpan("è¹zÀ", "BRHKannadaRN", 11.0, (0, 14, 30, 26), line_no=1, block_no=0, is_legacy=True),
         TextSpan("zÀ°", "BRHKannadaRN", 11.0, (0, 28, 25, 40), line_no=2, block_no=0, is_legacy=True),
         TextSpan("ègÀÄªÀÅzÉÃ", "BRHKannadaRN", 11.0, (0, 42, 60, 54), line_no=3, block_no=0, is_legacy=True),
+        TextSpan("UÁæªÀ", "BRHKannadaRN", 11.0, (0, 56, 40, 68), line_no=4, block_no=0, is_legacy=True),
+        TextSpan("ÄzÀ", "BRHKannadaRN", 11.0, (0, 70, 20, 82), line_no=5, block_no=0, is_legacy=True),
     ]
     paragraphs = group_spans_into_paragraphs(spans)
     assert len(paragraphs) == 1
     merged_legacy = "".join(seg.text for seg in paragraphs[0])
-    assert merged_legacy == "¤°è¹zÀ zÀ°ègÀÄªÀÅzÉÃ"
-    assert conv.convert(merged_legacy).unicode_text == "ನಿಲ್ಲಿಸಿದ ದಲ್ಲಿರುವುದೇ"
+    assert merged_legacy == "¤°è¹zÀ zÀ°ègÀÄªÀÅzÉÃ UÁæªÀÄzÀ"
+    assert conv.convert(merged_legacy).unicode_text == "ನಿಲ್ಲಿಸಿದ ದಲ್ಲಿರುವುದೇ ಗ್ರಾಮದ"
 
 
 def test_unmapped_glyphs_are_tracked() -> None:
     conv = get_converter_for_font("BRHKannadaRN")
     assert conv is not None
 
-    res = conv.convert("UÀ~")
-    assert res.unicode_text == "ಗ~"
+    res = conv.convert("UÀ§ñ")
     assert res.unmapped_count == 1
-    assert res.unmapped_tokens["~"] == 1
+    assert res.unmapped_tokens["ñ"] == 1

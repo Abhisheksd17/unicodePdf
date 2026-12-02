@@ -2,9 +2,9 @@ from dataclasses import dataclass
 
 from app.pdf.inspector import TextSpan
 
-# Legacy BRH ottakshara / matra continuation characters that frequently start
-# the next PDF line when a long word wraps across lines (e.g. "¤°\nè¹zÀ").
-_LEGACY_CLUSTER_CONTINUATIONS = frozenset("ÀÁÂÄÅÆÇÈÉÊÌÍÎÏïÛßàåæè")
+# Legacy BRH ottakshara / matra / aspirate continuation characters that frequently start
+# the next PDF line when a long word wraps across lines (e.g. "¤°\nè¹zÀ", "UÁæªÀ\nÄzÀ").
+_LEGACY_CLUSTER_CONTINUATIONS = frozenset("ÀÁÂÄÅÆÇÈÉÊÌÍÎÏïÛßàåæèisüð")
 
 
 @dataclass

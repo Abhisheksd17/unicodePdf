@@ -4,7 +4,13 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, s
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
-from app.api.schemas import JobStatusResponse, UploadResponse
+from app.api.schemas import (
+    JobDiagnosticsResponse,
+    JobStatusResponse,
+    PageDiagnosticItem,
+    UnmappedGlyphItem,
+    UploadResponse,
+)
 from app.db.models import JobStatus, OutputMode
 from app.db.repository import JobRepository
 from app.db.session import get_db
@@ -87,4 +93,41 @@ def download_converted_pdf(job_id: str, db: Session = Depends(get_db)) -> FileRe
         path=job.output_path,
         media_type="application/pdf",
         filename=download_name,
+    )
+
+
+@router.get("/{job_id}/diagnostics", response_model=JobDiagnosticsResponse)
+def get_job_diagnostics(job_id: str, db: Session = Depends(get_db)) -> JobDiagnosticsResponse:
+    job = JobRepository.get_job(db, job_id)
+    if job is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found.")
+
+    pages = [
+        PageDiagnosticItem(
+            page_number=p.page_number,
+            route=p.route,
+            fonts_used=p.fonts_used,
+            ocr_confidence=float(p.ocr_confidence) if p.ocr_confidence is not None else None,
+            unmapped_count=p.unmapped_count,
+            processing_ms=p.processing_ms,
+        )
+        for p in JobRepository.get_job_pages(db, job_id)
+    ]
+    unmapped = [
+        UnmappedGlyphItem(
+            page_number=u.page_number,
+            font_name=u.font_name,
+            raw_sequence=u.raw_sequence,
+            context_snippet=u.context_snippet,
+            occurrences=u.occurrences,
+        )
+        for u in JobRepository.get_unmapped_logs(db, job_id)
+    ]
+    return JobDiagnosticsResponse(
+        job_id=job.id,
+        status=JobStatus(job.status),
+        total_pages=job.total_pages,
+        unmapped_chars_count=job.unmapped_chars_count,
+        pages=pages,
+        unmapped_logs=unmapped,
     )

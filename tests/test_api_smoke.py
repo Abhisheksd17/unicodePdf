@@ -6,9 +6,9 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.api.routes.health import health_check
-from app.api.routes.pdf import download_converted_pdf, get_job_status
+from app.api.routes.pdf import download_converted_pdf, get_job_diagnostics, get_job_status
 from app.core.config import get_settings
-from app.db.models import Base, JobStatus, OutputMode
+from app.db.models import Base, JobStatus, OutputMode, PageRoute
 from app.db.repository import JobRepository
 from app.main import create_app
 
@@ -29,6 +29,7 @@ def test_openapi_routes_registered() -> None:
     assert "/api/v1/pdf/upload" in paths
     assert "/api/v1/pdf/{job_id}/status" in paths
     assert "/api/v1/pdf/{job_id}/download" in paths
+    assert "/api/v1/pdf/{job_id}/diagnostics" in paths
 
 
 def test_health_and_job_status_download_endpoints(tmp_path: Path) -> None:
@@ -82,6 +83,16 @@ def test_health_and_job_status_download_endpoints(tmp_path: Path) -> None:
 
         # After completion -> FileResponse pointing to output.pdf
         out_file.write_bytes(minimal_pdf)
+        JobRepository.record_page_result(
+            db,
+            job_id=job_id,
+            page_number=1,
+            route=PageRoute.LEGACY_MAP.value,
+            fonts_used={"BRHKasturi": 4, "BRHKannadaRN": 100},
+            ocr_confidence=None,
+            unmapped_count=0,
+            processing_ms=15,
+        )
         JobRepository.mark_completed(
             db,
             job_id=job_id,
@@ -95,6 +106,10 @@ def test_health_and_job_status_download_endpoints(tmp_path: Path) -> None:
         completed_status = get_job_status(job_id, db=db)
         assert completed_status.status == JobStatus.COMPLETED
         assert completed_status.progress_percent == 100.0
+
+        diag = get_job_diagnostics(job_id, db=db)
+        assert len(diag.pages) == 1
+        assert diag.pages[0].route == PageRoute.LEGACY_MAP.value
 
         dl = download_converted_pdf(job_id, db=db)
         assert Path(dl.path) == out_file

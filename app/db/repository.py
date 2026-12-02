@@ -222,3 +222,27 @@ class JobRepository:
         if job:
             db.delete(job)
             db.commit()
+
+    @staticmethod
+    def get_job_pages(db: Session, job_id: str) -> list[JobPage]:
+        return (
+            db.execute(
+                select(JobPage)
+                .where(JobPage.job_id == job_id)
+                .order_by(JobPage.page_number.asc())
+            )
+            .scalars()
+            .all()
+        )
+
+    @staticmethod
+    def get_unmapped_logs(db: Session, job_id: str) -> list[UnmappedGlyphLog]:
+        return (
+            db.execute(
+                select(UnmappedGlyphLog)
+                .where(UnmappedGlyphLog.job_id == job_id)
+                .order_by(UnmappedGlyphLog.occurrences.desc(), UnmappedGlyphLog.page_number.asc())
+            )
+            .scalars()
+            .all()
+        )
