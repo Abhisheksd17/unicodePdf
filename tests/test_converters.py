@@ -1,0 +1,72 @@
+from app.converters.registry import get_converter_for_font, normalize_font_name
+from app.pdf.inspector import TextSpan
+from app.pdf.layout_reconstructor import group_spans_into_paragraphs
+
+
+def test_font_subset_normalization() -> None:
+    assert normalize_font_name("DOBMOP+BRHKasturi") == "BRHKasturi"
+    assert normalize_font_name("BRHKannadaRN") == "BRHKannadaRN"
+    assert get_converter_for_font("DOBMOP+BRHKasturi") is not None
+    assert get_converter_for_font("BRHKannadaRN") is not None
+    assert get_converter_for_font("NotoSansKannada-Regular") is None
+
+
+def test_brh_kasturi_verified_words() -> None:
+    conv = get_converter_for_font("DOBMOP+BRHKasturi")
+    assert conv is not None
+
+    title = conv.convert("UÀÈºÀ¨sÀAUÀ")
+    assert title.unicode_text == "ಗೃಹಭಂಗ"
+    assert title.unmapped_count == 0
+
+    heading = conv.convert("ªÀÄÄ£ÀÄßr")
+    assert heading.unicode_text == "ಮುನ್ನುಡಿ"
+    assert heading.unmapped_count == 0
+
+
+def test_brh_kannada_rn_verified_words_and_mixed_digits() -> None:
+    conv = get_converter_for_font("BRHKannadaRN")
+    assert conv is not None
+
+    author = conv.convert("J¸ï J¯ï ¨sÉÊgÀ¥Àà")
+    assert author.unicode_text == "ಎಸ್ ಎಲ್ ಭೈರಪ್ಪ"
+    assert author.unmapped_count == 0
+
+    date_line = conv.convert("1970, ªÉÄÃ 15")
+    assert date_line.unicode_text == "1970, ಮೇ 15"
+    assert date_line.unmapped_count == 0
+
+    # Both AiÀÄ and 0iÀÄ map cleanly to ಯ without breaking literal digits like 1 or 6
+    assert conv.convert("CzsÁåAiÀÄ 1").unicode_text == "ಅಧ್ಯಾಯ 1"
+    assert conv.convert("CzsÁå0iÀÄ 6").unicode_text == "ಅಧ್ಯಾಯ 6"
+    assert conv.convert("PÀvÀÛ¯É0iÀÄ").unicode_text == "ಕತ್ತಲೆಯ"
+    assert conv.convert("MA¨ÉÊ£ÀÆgÀ").unicode_text == "ಒಂಬೈನೂರ"
+    assert conv.convert("gÁªÀÄ¸ÀAzÀæzÀ").unicode_text == "ರಾಮಸಂದ್ರದ"
+
+
+def test_line_wrap_cluster_rejoining() -> None:
+    conv = get_converter_for_font("BRHKannadaRN")
+    assert conv is not None
+
+    # Simulates PDF soft line wrap splitting "ನಿಲ್ಲಿಸಿದ" as "¤°" + "\n" + "è¹zÀ"
+    spans = [
+        TextSpan("¤°", "BRHKannadaRN", 11.0, (0, 0, 20, 12), line_no=0, block_no=0, is_legacy=True),
+        TextSpan("è¹zÀ", "BRHKannadaRN", 11.0, (0, 14, 30, 26), line_no=1, block_no=0, is_legacy=True),
+        TextSpan("zÀ°", "BRHKannadaRN", 11.0, (0, 28, 25, 40), line_no=2, block_no=0, is_legacy=True),
+        TextSpan("ègÀÄªÀÅzÉÃ", "BRHKannadaRN", 11.0, (0, 42, 60, 54), line_no=3, block_no=0, is_legacy=True),
+    ]
+    paragraphs = group_spans_into_paragraphs(spans)
+    assert len(paragraphs) == 1
+    merged_legacy = "".join(seg.text for seg in paragraphs[0])
+    assert merged_legacy == "¤°è¹zÀ zÀ°ègÀÄªÀÅzÉÃ"
+    assert conv.convert(merged_legacy).unicode_text == "ನಿಲ್ಲಿಸಿದ ದಲ್ಲಿರುವುದೇ"
+
+
+def test_unmapped_glyphs_are_tracked() -> None:
+    conv = get_converter_for_font("BRHKannadaRN")
+    assert conv is not None
+
+    res = conv.convert("UÀ~")
+    assert res.unicode_text == "ಗ~"
+    assert res.unmapped_count == 1
+    assert res.unmapped_tokens["~"] == 1
