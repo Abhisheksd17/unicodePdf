@@ -90,17 +90,29 @@ def test_line_wrap_cluster_rejoining() -> None:
 
     spans = [
         TextSpan("¤°", "BRHKannadaRN", 11.0, (0, 0, 20, 12), line_no=0, block_no=0, is_legacy=True),
-        TextSpan("è¹zÀ", "BRHKannadaRN", 11.0, (0, 14, 30, 26), line_no=1, block_no=0, is_legacy=True),
-        TextSpan("zÀ°", "BRHKannadaRN", 11.0, (0, 28, 25, 40), line_no=2, block_no=0, is_legacy=True),
-        TextSpan("ègÀÄªÀÅzÉÃ", "BRHKannadaRN", 11.0, (0, 42, 60, 54), line_no=3, block_no=0, is_legacy=True),
-        TextSpan("UÁæªÀ", "BRHKannadaRN", 11.0, (0, 56, 40, 68), line_no=4, block_no=0, is_legacy=True),
-        TextSpan("ÄzÀ", "BRHKannadaRN", 11.0, (0, 70, 20, 82), line_no=5, block_no=0, is_legacy=True),
+        # Spurious whitespace-only line inserted before ottakshara continuation
+        TextSpan(" ", "BRHKannadaRN", 11.0, (0, 12, 22, 12), line_no=1, block_no=0, is_legacy=True),
+        TextSpan("è¹zÀ ", "BRHKannadaRN", 11.0, (0, 14, 30, 26), line_no=2, block_no=0, is_legacy=True),
+        TextSpan("zÀ°", "BRHKannadaRN", 11.0, (0, 28, 25, 40), line_no=3, block_no=0, is_legacy=True),
+        TextSpan("ègÀÄªÀÅzÉÃ ", "BRHKannadaRN", 11.0, (0, 42, 60, 54), line_no=4, block_no=0, is_legacy=True),
+        TextSpan("UÁæªÀ", "BRHKannadaRN", 11.0, (0, 56, 40, 68), line_no=5, block_no=0, is_legacy=True),
+        TextSpan("ÄzÀ ", "BRHKannadaRN", 11.0, (0, 70, 20, 82), line_no=6, block_no=0, is_legacy=True),
+        # Anusvara & mid-word consonant wrap (no trailing space on wrapped line)
+        TextSpan("²ªÀ°", "BRHKannadaRN", 11.0, (0, 84, 30, 96), line_no=7, block_no=0, is_legacy=True),
+        TextSpan(" ", "BRHKannadaRN", 11.0, (0, 84, 32, 96), line_no=8, block_no=0, is_legacy=True),
+        TextSpan("AUÉÃUËqÀ ", "BRHKannadaRN", 11.0, (0, 98, 50, 110), line_no=9, block_no=0, is_legacy=True),
+        TextSpan("£ÉÆÃ", "BRHKannadaRN", 11.0, (0, 112, 30, 124), line_no=10, block_no=0, is_legacy=True),
+        TextSpan("qÀ§®èªÀgÀ ", "BRHKannadaRN", 11.0, (0, 126, 60, 138), line_no=11, block_no=0, is_legacy=True),
+        # Inline spurious space before lengthening mark Ã
+        TextSpan("ºÉÃ½¢ Ã¤", "BRHKannadaRN", 11.0, (0, 140, 50, 152), line_no=12, block_no=0, is_legacy=True),
     ]
     paragraphs = group_spans_into_paragraphs(spans)
     assert len(paragraphs) == 1
     merged_legacy = "".join(seg.text for seg in paragraphs[0])
-    assert merged_legacy == "¤°è¹zÀ zÀ°ègÀÄªÀÅzÉÃ UÁæªÀÄzÀ"
-    assert conv.convert(merged_legacy).unicode_text == "ನಿಲ್ಲಿಸಿದ ದಲ್ಲಿರುವುದೇ ಗ್ರಾಮದ"
+    assert (
+        conv.convert(merged_legacy).unicode_text
+        == "ನಿಲ್ಲಿಸಿದ ದಲ್ಲಿರುವುದೇ ಗ್ರಾಮದ ಶಿವಲಿಂಗೇಗೌಡ ನೋಡಬಲ್ಲವರ ಹೇಳಿದೀನಿ"
+    )
 
 
 def test_unmapped_glyphs_are_tracked() -> None:

@@ -33,9 +33,19 @@ def contains_kannada_unicode(text: str) -> bool:
     return any(_KANNADA_UNICODE_START <= ord(ch) <= _KANNADA_UNICODE_END for ch in text)
 
 
+def _extract_page_dict(page) -> dict:
+    try:
+        import fitz
+
+        flags = fitz.TEXT_PRESERVE_WHITESPACE | fitz.TEXT_PRESERVE_LIGATURES
+        return page.get_text("dict", flags=flags)
+    except (ImportError, TypeError):
+        return page.get_text("dict")
+
+
 def inspect_page(page, page_number: int, *, min_char_threshold: int = 15) -> InspectedPage:
     """Inspect a PyMuPDF page and classify it as legacy, Unicode, mixed, or OCR."""
-    page_dict = page.get_text("dict")
+    page_dict = _extract_page_dict(page)
     spans: list[TextSpan] = []
     font_counts: Counter[str] = Counter()
     total_non_ws_chars = 0
@@ -46,6 +56,7 @@ def inspect_page(page, page_number: int, *, min_char_threshold: int = 15) -> Ins
         if block.get("type") != 0:  # Ignore image/drawing blocks
             continue
         for l_idx, line in enumerate(block.get("lines", [])):
+            last_x1: float | None = None
             for raw_span in line.get("spans", []):
                 text = raw_span.get("text", "")
                 if not text:
@@ -64,17 +75,32 @@ def inspect_page(page, page_number: int, *, min_char_threshold: int = 15) -> Ins
                     has_unicode = True
 
                 bbox = tuple(float(v) for v in raw_span.get("bbox", (0.0, 0.0, 0.0, 0.0)))
+                size = float(raw_span.get("size", 11.0))
+
+                # Preserve visual word gaps between separate spans on the same PDF line
+                if (
+                    last_x1 is not None
+                    and spans
+                    and spans[-1].block_no == b_idx
+                    and spans[-1].line_no == l_idx
+                    and (bbox[0] - last_x1) > max(size * 0.22, 1.8)
+                    and not spans[-1].text.endswith((" ", "\t", "\n"))
+                    and not text.startswith((" ", "\t", "\n"))
+                ):
+                    spans[-1].text += " "
+
                 spans.append(
                     TextSpan(
                         text=text,
                         font=font_name,
-                        size=float(raw_span.get("size", 11.0)),
+                        size=size,
                         bbox=(bbox[0], bbox[1], bbox[2], bbox[3]),
                         line_no=l_idx,
                         block_no=b_idx,
                         is_legacy=is_legacy,
                     )
                 )
+                last_x1 = bbox[2]
 
     has_images = len(page.get_images(full=False)) > 0
     if total_non_ws_chars < min_char_threshold and has_images:
