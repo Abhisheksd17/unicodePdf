@@ -48,6 +48,10 @@ class Settings(BaseModel):
     worker_max_attempts: int = Field(
         default_factory=lambda: int(os.getenv("WORKER_MAX_ATTEMPTS", "3"))
     )
+    embedded_worker: bool = Field(
+        default_factory=lambda: os.getenv("EMBEDDED_WORKER", "true").lower()
+        in {"1", "true", "yes", "on"}
+    )
 
     @property
     def database_url(self) -> str:
