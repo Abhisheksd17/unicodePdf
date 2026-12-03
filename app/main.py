@@ -9,6 +9,8 @@ from app.api.routes.health import router as health_router
 from app.api.routes.pdf import router as pdf_router
 from app.core.config import get_settings
 from app.core.logging import configure_logging
+from app.db.models import Base
+from app.db.session import engine
 from app.worker.main import run_worker_loop
 
 logger = logging.getLogger(__name__)
@@ -19,6 +21,13 @@ async def lifespan(_app: FastAPI):
     settings = get_settings()
     configure_logging(settings.log_level)
     settings.storage_dir.mkdir(parents=True, exist_ok=True)
+
+    if settings.auto_create_tables:
+        try:
+            Base.metadata.create_all(bind=engine)
+            logger.info("Verified database schema tables.")
+        except Exception:
+            logger.exception("Auto-create tables failed on startup; check DB credentials/SSL.")
 
     stop_event: threading.Event | None = None
     worker_thread: threading.Thread | None = None

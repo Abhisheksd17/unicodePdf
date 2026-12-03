@@ -1,0 +1,60 @@
+services:
+  - type: web
+    name: trustmypdf-api
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      # TiDB Cloud Serverless connection settings (fill in Render Dashboard)
+      - key: MYSQL_HOST
+        sync: false            # e.g. gateway01.ap-southeast-1.prod.aws.tidbcloud.com
+      - key: MYSQL_PORT
+        value: "4000"
+      - key: MYSQL_USER
+        sync: false            # e.g. <prefix>.root
+      - key: MYSQL_PASSWORD
+        sync: false
+      - key: MYSQL_DATABASE
+        value: trustmypdf
+      - key: MYSQL_DRIVER
+        value: mysqlconnector
+      - key: MYSQL_SSL_ENABLED
+        value: "true"
+      - key: MYSQL_SSL_CA
+        value: /etc/ssl/certs/ca-certificates.crt
+      - key: DB_POOL_SIZE
+        value: "3"
+      - key: DB_MAX_OVERFLOW
+        value: "2"
+      - key: DB_POOL_RECYCLE
+        value: "300"
+      - key: AUTO_CREATE_TABLES
+        value: "true"
+
+      # Ephemeral temp storage on Render Free Tier
+      - key: STORAGE_DIR
+        value: /tmp/trustmypdf_jobs
+      - key: MAX_UPLOAD_MB
+        value: "25"
+      - key: JOB_TTL_HOURS
+        value: "4"
+      - key: CLEANUP_INTERVAL_MINUTES
+        value: "15"
+
+      # Low-memory / Free-tier tuning (512 MB RAM, 0.1 vCPU)
+      - key: EMBEDDED_WORKER
+        value: "true"
+      - key: PDF_BATCH_PAGES
+        value: "5"
+      - key: LOW_MEMORY_MODE
+        value: "true"
+      - key: OCR_ENABLED
+        value: "true"
+      - key: OCR_DPI
+        value: "180"
+      - key: OCR_MAX_PAGES
+        value: "10"
+      - key: APP_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: INFO

@@ -1,8 +1,6 @@
 from dataclasses import dataclass
 import unicodedata
 
-import numpy as np
-
 from app.ocr.preprocessor import preprocess_for_kannada_ocr
 from app.ocr.renderer import render_page_to_rgb_array
 
@@ -13,7 +11,9 @@ class OCRPageResult:
     mean_confidence: float
 
 
-def run_kannada_ocr_on_page(page, *, dpi: int = 300) -> OCRPageResult:
+def run_kannada_ocr_on_page(
+    page, *, dpi: int = 300, low_memory: bool = False
+) -> OCRPageResult:
     """Run Tesseract Kannada OCR on a single scanned or unreadable PDF page."""
     try:
         from PIL import Image
@@ -24,7 +24,7 @@ def run_kannada_ocr_on_page(page, *, dpi: int = 300) -> OCRPageResult:
         ) from exc
 
     rgb = render_page_to_rgb_array(page, dpi=dpi)
-    processed = preprocess_for_kannada_ocr(rgb)
+    processed = preprocess_for_kannada_ocr(rgb, low_memory=low_memory)
     pil_img = Image.fromarray(processed)
 
     config = "--oem 1 --psm 6"

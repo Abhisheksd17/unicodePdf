@@ -4,6 +4,7 @@ pydantic>=2.7.0
 pydantic-settings>=2.4.0
 python-dotenv>=1.0.1
 python-multipart>=0.0.9
+certifi>=2024.7.4
 SQLAlchemy>=2.0.30
 mysql-connector-python>=9.0.0
 alembic>=1.13.0

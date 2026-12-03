@@ -6,6 +6,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     TESSDATA_PREFIX=/usr/share/tesseract-ocr/5/tessdata
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
     libpango-1.0-0 \
     libpangocairo-1.0-0 \
     libpangoft2-1.0-0 \
@@ -19,6 +20,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     tesseract-ocr-kan \
     fonts-noto-core \
     fonts-noto-extra \
+    && update-ca-certificates \
     && fc-cache -fv \
     && rm -rf /var/lib/apt/lists/*
 
@@ -31,4 +33,4 @@ COPY alembic.ini ./
 COPY alembic ./alembic
 COPY app ./app
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-10000}"]

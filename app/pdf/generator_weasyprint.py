@@ -1,6 +1,9 @@
+import argparse
 from dataclasses import dataclass
 import html
 from pathlib import Path
+import subprocess
+import sys
 
 
 @dataclass
@@ -74,8 +77,7 @@ def build_batch_html(
     )
 
 
-def render_html_batch_to_pdf(html_content: str, output_pdf_path: Path) -> None:
-    """Render HTML containing Unicode Kannada to PDF using WeasyPrint (Pango + HarfBuzz)."""
+def _render_html_in_process(html_content: str, output_pdf_path: Path) -> None:
     try:
         from weasyprint import HTML
     except ImportError as exc:
@@ -85,6 +87,43 @@ def render_html_batch_to_pdf(html_content: str, output_pdf_path: Path) -> None:
 
     output_pdf_path.parent.mkdir(parents=True, exist_ok=True)
     HTML(string=html_content).write_pdf(str(output_pdf_path))
+
+
+def render_html_batch_to_pdf(
+    html_content: str,
+    output_pdf_path: Path,
+    *,
+    isolate_subprocess: bool = False,
+) -> None:
+    """Render HTML containing Unicode Kannada to PDF using WeasyPrint (Pango + HarfBuzz)."""
+    if not isolate_subprocess:
+        _render_html_in_process(html_content, output_pdf_path)
+        return
+
+    output_pdf_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_html = output_pdf_path.with_suffix(".html")
+    tmp_html.write_text(html_content, encoding="utf-8")
+    try:
+        res = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "app.pdf.generator_weasyprint",
+                "--html-path",
+                str(tmp_html),
+                "--pdf-path",
+                str(output_pdf_path),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode != 0:
+            raise RuntimeError(
+                f"WeasyPrint batch render failed (exit={res.returncode}): {res.stderr.strip()}"
+            )
+    finally:
+        tmp_html.unlink(missing_ok=True)
 
 
 def merge_pdf_parts(part_paths: list[Path], final_output_path: Path) -> None:
@@ -105,3 +144,11 @@ def merge_pdf_parts(part_paths: list[Path], final_output_path: Path) -> None:
         for part in part_paths:
             if part.exists():
                 part.unlink()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Render single HTML batch to PDF")
+    parser.add_argument("--html-path", required=True, type=Path)
+    parser.add_argument("--pdf-path", required=True, type=Path)
+    args = parser.parse_args()
+    _render_html_in_process(args.html_path.read_text(encoding="utf-8"), args.pdf_path)

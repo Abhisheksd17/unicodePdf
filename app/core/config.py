@@ -25,6 +25,22 @@ class Settings(BaseModel):
     mysql_password: str = Field(default_factory=lambda: os.getenv("MYSQL_PASSWORD", "change_me"))
     mysql_database: str = Field(default_factory=lambda: os.getenv("MYSQL_DATABASE", "trustmypdf"))
     mysql_driver: str = Field(default_factory=lambda: os.getenv("MYSQL_DRIVER", "mysqlconnector"))
+    mysql_ssl_enabled: bool = Field(
+        default_factory=lambda: (
+            os.getenv("MYSQL_SSL_ENABLED", "").lower() in {"1", "true", "yes", "on"}
+            or os.getenv("MYSQL_PORT", "3306") == "4000"
+            or "tidbcloud.com" in os.getenv("MYSQL_HOST", "").lower()
+            or bool(os.getenv("MYSQL_SSL_CA"))
+        )
+    )
+    mysql_ssl_ca: str | None = Field(default_factory=lambda: os.getenv("MYSQL_SSL_CA") or None)
+    db_pool_size: int = Field(default_factory=lambda: int(os.getenv("DB_POOL_SIZE", "5")))
+    db_max_overflow: int = Field(default_factory=lambda: int(os.getenv("DB_MAX_OVERFLOW", "5")))
+    db_pool_recycle: int = Field(default_factory=lambda: int(os.getenv("DB_POOL_RECYCLE", "300")))
+    auto_create_tables: bool = Field(
+        default_factory=lambda: os.getenv("AUTO_CREATE_TABLES", "true").lower()
+        in {"1", "true", "yes", "on"}
+    )
 
     # Storage & upload validation
     storage_dir: Path = Field(
@@ -38,7 +54,16 @@ class Settings(BaseModel):
 
     # Pipeline & worker behavior
     pdf_batch_pages: int = Field(default_factory=lambda: int(os.getenv("PDF_BATCH_PAGES", "15")))
+    low_memory_mode: bool = Field(
+        default_factory=lambda: os.getenv("LOW_MEMORY_MODE", "false").lower()
+        in {"1", "true", "yes", "on"}
+    )
+    ocr_enabled: bool = Field(
+        default_factory=lambda: os.getenv("OCR_ENABLED", "true").lower()
+        in {"1", "true", "yes", "on"}
+    )
     ocr_dpi: int = Field(default_factory=lambda: int(os.getenv("OCR_DPI", "300")))
+    ocr_max_pages: int = Field(default_factory=lambda: int(os.getenv("OCR_MAX_PAGES", "0")))
     ocr_min_char_threshold: int = Field(
         default_factory=lambda: int(os.getenv("OCR_MIN_CHAR_THRESHOLD", "15"))
     )

@@ -1,4 +1,5 @@
 from collections import Counter
+import gc
 import logging
 from pathlib import Path
 import time
@@ -64,7 +65,11 @@ class ConversionPipeline:
                 detected_fonts.update(inspected.font_counts)
 
                 rendered, page_unmapped, ocr_conf = self._process_single_page(
-                    doc[idx], inspected, job_id=job.id, layout_preserving=layout_preserving
+                    doc[idx],
+                    inspected,
+                    job_id=job.id,
+                    layout_preserving=layout_preserving,
+                    ocr_pages_so_far=ocr_pages,
                 )
                 if inspected.route == PageRoute.OCR:
                     ocr_pages += 1
@@ -87,9 +92,15 @@ class ConversionPipeline:
                     batch_index += 1
                     part_path = self.storage.job_dir(job.id) / f"part_{batch_index:04d}.pdf"
                     html_doc = build_batch_html(batch_pages, layout_preserving=layout_preserving)
-                    render_html_batch_to_pdf(html_doc, part_path)
+                    render_html_batch_to_pdf(
+                        html_doc,
+                        part_path,
+                        isolate_subprocess=self.settings.low_memory_mode,
+                    )
                     part_paths.append(part_path)
                     batch_pages.clear()
+                    fitz.TOOLS.store_shrink(100)
+                    gc.collect()
 
                 JobRepository.update_progress(
                     self.db,
@@ -123,9 +134,23 @@ class ConversionPipeline:
         *,
         job_id: str,
         layout_preserving: bool,
+        ocr_pages_so_far: int = 0,
     ) -> tuple[RenderedPageContent, int, float | None]:
         if inspected.route == PageRoute.OCR:
-            ocr_res = run_kannada_ocr_on_page(raw_page, dpi=self.settings.ocr_dpi)
+            if not self.settings.ocr_enabled:
+                raise RuntimeError(
+                    f"Page {inspected.page_number} is scanned and requires OCR, "
+                    "which is disabled on this server (OCR_ENABLED=false)."
+                )
+            if self.settings.ocr_max_pages > 0 and ocr_pages_so_far >= self.settings.ocr_max_pages:
+                raise RuntimeError(
+                    f"Scanned OCR page limit ({self.settings.ocr_max_pages}) exceeded on low-memory tier."
+                )
+            ocr_res = run_kannada_ocr_on_page(
+                raw_page,
+                dpi=self.settings.ocr_dpi,
+                low_memory=self.settings.low_memory_mode,
+            )
             paragraphs = [p for p in ocr_res.text.splitlines() if p.strip()]
             return (
                 RenderedPageContent(
