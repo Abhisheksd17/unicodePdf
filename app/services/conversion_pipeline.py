@@ -11,6 +11,7 @@ from app.converters.registry import get_converter_for_font
 from app.db.models import Job, OutputMode, PageRoute
 from app.db.repository import JobRepository
 from app.ocr.tesseract_engine import run_kannada_ocr_on_page
+from app.pdf.generator_epub import EpubPageSection, build_unicode_epub
 from app.pdf.generator_weasyprint import (
     RenderedPageContent,
     build_batch_html,
@@ -53,6 +54,7 @@ class ConversionPipeline:
         total_unmapped = 0
         part_paths: list[Path] = []
         batch_pages: list[RenderedPageContent] = []
+        epub_pages: list[EpubPageSection] = []
         batch_index = 0
 
         try:
@@ -88,6 +90,12 @@ class ConversionPipeline:
                 )
 
                 batch_pages.append(rendered)
+                epub_paras = (
+                    rendered.paragraphs
+                    if rendered.paragraphs
+                    else [blk[3] for blk in (rendered.positioned_blocks or []) if blk[3].strip()]
+                )
+                epub_pages.append(EpubPageSection(page_number=page_no, paragraphs=epub_paras))
                 if len(batch_pages) >= self.settings.pdf_batch_pages or page_no == total_pages:
                     batch_index += 1
                     part_path = self.storage.job_dir(job.id) / f"part_{batch_index:04d}.pdf"
@@ -113,8 +121,14 @@ class ConversionPipeline:
             doc.close()
 
         merge_pdf_parts(part_paths, output_path)
+        epub_path = self.storage.output_epub_path(job.id)
+        build_unicode_epub(
+            epub_pages,
+            epub_path,
+            title=Path(job.original_filename).stem,
+        )
         validation = verify_output_pdf_unicode(output_path)
-        logger.info("Job %s completed. Validation: %s", job.id, validation)
+        logger.info("Job %s completed. PDF validation: %s | EPUB: %s", job.id, validation, epub_path)
 
         JobRepository.mark_completed(
             self.db,

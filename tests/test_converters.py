@@ -73,6 +73,7 @@ def test_brh_kannada_rn_verified_words_and_mixed_digits() -> None:
         ("czÀæ", "ಛಿದ್ರ"),
         ("PÀApÃeÉÆÃ¬Ä¸À", "ಕಂಠೀಜೋಯಿಸ"),
         ("±Á¹ÛçUÀ¼ÀÄ", "ಶಾಸ್ತ್ರಿಗಳು"),
+        ("QæAiÉÄ", "ಕ್ರಿಯೆ"),
     ],
 )
 def test_complex_conjuncts_and_rare_glyphs(legacy: str, expected: str) -> None:

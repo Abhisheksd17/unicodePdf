@@ -76,13 +76,15 @@ def test_health_and_job_status_download_endpoints(tmp_path: Path) -> None:
 
         # Before completion -> 409 Conflict
         try:
-            download_converted_pdf(job_id, db=db)
+            download_converted_pdf(job_id, format="pdf", db=db)
             raise AssertionError("Expected HTTPException 409")
         except HTTPException as exc:
             assert exc.status_code == 409
 
-        # After completion -> FileResponse pointing to output.pdf
+        # After completion -> FileResponse pointing to output.pdf or output.epub
         out_file.write_bytes(minimal_pdf)
+        epub_file = job_dir / "output.epub"
+        epub_file.write_bytes(b"PK\x03\x04EPUB")
         JobRepository.record_page_result(
             db,
             job_id=job_id,
@@ -106,14 +108,20 @@ def test_health_and_job_status_download_endpoints(tmp_path: Path) -> None:
         completed_status = get_job_status(job_id, db=db)
         assert completed_status.status == JobStatus.COMPLETED
         assert completed_status.progress_percent == 100.0
+        assert completed_status.epub_download_url == f"/api/v1/pdf/{job_id}/download?format=epub"
 
         diag = get_job_diagnostics(job_id, db=db)
         assert len(diag.pages) == 1
         assert diag.pages[0].route == PageRoute.LEGACY_MAP.value
 
-        dl = download_converted_pdf(job_id, db=db)
+        dl = download_converted_pdf(job_id, format="pdf", db=db)
         assert Path(dl.path) == out_file
         assert dl.media_type == "application/pdf"
         assert dl.filename == "ಗೃಹಬಂಗ_unicode.pdf"
+
+        dl_epub = download_converted_pdf(job_id, format="epub", db=db)
+        assert Path(dl_epub.path) == epub_file
+        assert dl_epub.media_type == "application/epub+zip"
+        assert dl_epub.filename == "ಗೃಹಬಂಗ_unicode.epub"
     finally:
         db.close()

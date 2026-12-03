@@ -20,6 +20,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     tesseract-ocr-kan \
     fonts-noto-core \
     fonts-noto-extra \
+    fonts-lohit-knda \
     && update-ca-certificates \
     && fc-cache -fv \
     && rm -rf /var/lib/apt/lists/*
@@ -31,6 +32,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY alembic.ini ./
 COPY alembic ./alembic
+COPY main.py ./
 COPY app ./app
 
 CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-10000}"]

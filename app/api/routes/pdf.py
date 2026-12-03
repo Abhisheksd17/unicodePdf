@@ -1,6 +1,7 @@
 from pathlib import Path
+from typing import Literal
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
@@ -15,6 +16,7 @@ from app.db.models import JobStatus, OutputMode
 from app.db.repository import JobRepository
 from app.db.session import get_db
 from app.services.job_service import JobService
+from app.services.storage_service import LocalStorageService
 
 router = APIRouter(prefix="/api/v1/pdf", tags=["pdf"])
 
@@ -39,6 +41,7 @@ async def upload_pdf(
         output_mode=OutputMode(job.output_mode),
         status_url=f"/api/v1/pdf/{job.id}/status",
         download_url=f"/api/v1/pdf/{job.id}/download",
+        epub_download_url=f"/api/v1/pdf/{job.id}/download?format=epub",
     )
 
 
@@ -66,11 +69,16 @@ def get_job_status(job_id: str, db: Session = Depends(get_db)) -> JobStatusRespo
         started_at=job.started_at,
         completed_at=job.completed_at,
         expires_at=job.expires_at,
+        epub_download_url=f"/api/v1/pdf/{job.id}/download?format=epub",
     )
 
 
 @router.get("/{job_id}/download")
-def download_converted_pdf(job_id: str, db: Session = Depends(get_db)) -> FileResponse:
+def download_converted_pdf(
+    job_id: str,
+    format: Literal["pdf", "epub"] = Query("pdf"),
+    db: Session = Depends(get_db),
+) -> FileResponse:
     job = JobRepository.get_job(db, job_id)
     if job is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found.")
@@ -78,7 +86,25 @@ def download_converted_pdf(job_id: str, db: Session = Depends(get_db)) -> FileRe
     if job.status != JobStatus.COMPLETED.value:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Converted PDF is not ready yet (current status: {job.status}).",
+            detail=f"Converted output is not ready yet (current status: {job.status}).",
+        )
+
+    stem = Path(job.original_filename).stem
+    if format == "epub":
+        epub_path = (
+            Path(job.output_path).with_name("output.epub")
+            if job.output_path
+            else LocalStorageService().output_epub_path(job_id)
+        )
+        if not epub_path.exists():
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Converted EPUB artifact no longer exists on disk.",
+            )
+        return FileResponse(
+            path=str(epub_path),
+            media_type="application/epub+zip",
+            filename=f"{stem}_unicode.epub",
         )
 
     if not job.output_path or not Path(job.output_path).exists():
@@ -87,12 +113,10 @@ def download_converted_pdf(job_id: str, db: Session = Depends(get_db)) -> FileRe
             detail="Converted PDF artifact no longer exists on disk.",
         )
 
-    stem = Path(job.original_filename).stem
-    download_name = f"{stem}_unicode.pdf"
     return FileResponse(
         path=job.output_path,
         media_type="application/pdf",
-        filename=download_name,
+        filename=f"{stem}_unicode.pdf",
     )
 
 

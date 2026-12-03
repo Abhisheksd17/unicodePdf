@@ -22,6 +22,9 @@ class LocalStorageService:
     def output_pdf_path(self, job_id: str) -> Path:
         return self.job_dir(job_id) / "output.pdf"
 
+    def output_epub_path(self, job_id: str) -> Path:
+        return self.job_dir(job_id) / "output.epub"
+
     def delete_job_files(self, job_id: str) -> None:
         path = self.base_dir / job_id
         if path.exists():

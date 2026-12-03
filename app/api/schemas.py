@@ -13,6 +13,7 @@ class UploadResponse(BaseModel):
     output_mode: OutputMode
     status_url: str
     download_url: str
+    epub_download_url: str
 
 
 class JobStatusResponse(BaseModel):
@@ -31,6 +32,7 @@ class JobStatusResponse(BaseModel):
     started_at: datetime | None
     completed_at: datetime | None
     expires_at: datetime
+    epub_download_url: str
 
 
 class PageDiagnosticItem(BaseModel):

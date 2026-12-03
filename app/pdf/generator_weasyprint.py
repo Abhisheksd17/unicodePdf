@@ -1,6 +1,7 @@
 import argparse
 from dataclasses import dataclass
 import html
+import inspect
 from pathlib import Path
 import subprocess
 import sys
@@ -25,7 +26,7 @@ def build_batch_html(
         margin: 18mm 16mm;
     }
     body {
-        font-family: "Noto Sans Kannada", "Noto Serif Kannada", sans-serif;
+        font-family: "Noto Sans Kannada", "Lohit Kannada", "Noto Serif Kannada", sans-serif;
         font-size: 11.5pt;
         line-height: 1.65;
         color: #111111;
@@ -86,7 +87,12 @@ def _render_html_in_process(html_content: str, output_pdf_path: Path) -> None:
         ) from exc
 
     output_pdf_path.parent.mkdir(parents=True, exist_ok=True)
-    HTML(string=html_content).write_pdf(str(output_pdf_path))
+    doc = HTML(string=html_content)
+    write_kwargs: dict = {}
+    if "full_fonts" in inspect.signature(doc.write_pdf).parameters:
+        # Embed full font tables instead of aggressive subsetting to reduce ToUnicode losses
+        write_kwargs["full_fonts"] = True
+    doc.write_pdf(str(output_pdf_path), **write_kwargs)
 
 
 def render_html_batch_to_pdf(
