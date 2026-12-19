@@ -44,6 +44,9 @@ class ConversionPipeline:
 
         doc = fitz.open(str(input_path))
         total_pages = doc.page_count
+        JobRepository.update_progress(
+            self.db, job_id=job.id, processed_pages=0, total_pages=total_pages
+        )
         detected_fonts: Counter[str] = Counter()
         ocr_pages = 0
         total_unmapped = 0

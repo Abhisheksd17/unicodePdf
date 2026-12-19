@@ -29,6 +29,7 @@ services:
     environment:
       MYSQL_HOST: mysql
       STORAGE_DIR: /app/storage/jobs
+      EMBEDDED_WORKER: "false"
     ports:
       - "8000:8000"
     volumes:
@@ -47,6 +48,7 @@ services:
     environment:
       MYSQL_HOST: mysql
       STORAGE_DIR: /app/storage/jobs
+      EMBEDDED_WORKER: "false"
     volumes:
       - ./storage:/app/storage
     depends_on:

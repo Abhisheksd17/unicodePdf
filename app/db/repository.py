@@ -42,28 +42,32 @@ class JobRepository:
 
     @staticmethod
     def claim_next_job(db: Session, worker_id: str) -> Job | None:
-        """Atomically claim the oldest QUEUED job using MySQL FOR UPDATE SKIP LOCKED."""
-        stmt = (
-            select(Job)
+        """Atomically claim the oldest QUEUED job across MySQL 5.7/8.0, MariaDB, and SQLite."""
+        row = db.execute(
+            select(Job.id)
             .where(Job.status == JobStatus.QUEUED.value)
             .order_by(Job.created_at.asc())
             .limit(1)
-        )
-        if db.bind and db.bind.dialect.name == "mysql":
-            stmt = stmt.with_for_update(skip_locked=True)
-
-        job = db.execute(stmt).scalar_one_or_none()
-        if job is None:
-            db.rollback()
+        ).first()
+        if row is None:
             return None
 
-        job.status = JobStatus.PROCESSING.value
-        job.worker_id = worker_id
-        job.started_at = datetime.now(timezone.utc)
-        job.attempts += 1
+        job_id = row[0]
+        now = datetime.now(timezone.utc)
+        result = db.execute(
+            update(Job)
+            .where(Job.id == job_id, Job.status == JobStatus.QUEUED.value)
+            .values(
+                status=JobStatus.PROCESSING.value,
+                worker_id=worker_id,
+                started_at=now,
+                attempts=Job.attempts + 1,
+            )
+        )
         db.commit()
-        db.refresh(job)
-        return job
+        if result.rowcount != 1:
+            return None
+        return db.get(Job, job_id)
 
     @staticmethod
     def recover_stale_jobs(
@@ -100,10 +104,13 @@ class JobRepository:
         *,
         job_id: str,
         processed_pages: int,
+        total_pages: int | None = None,
         ocr_pages_count: int | None = None,
         unmapped_chars_count: int | None = None,
     ) -> None:
         values: dict = {"processed_pages": processed_pages}
+        if total_pages is not None:
+            values["total_pages"] = total_pages
         if ocr_pages_count is not None:
             values["ocr_pages_count"] = ocr_pages_count
         if unmapped_chars_count is not None:
