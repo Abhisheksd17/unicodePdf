@@ -7,6 +7,7 @@ import time
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.converters.nudi import NudiConverter
 from app.converters.registry import get_converter_for_font
 from app.db.models import Job, OutputMode, PageRoute
 from app.db.repository import JobRepository
@@ -24,6 +25,7 @@ from app.pdf.validator import verify_output_pdf_unicode
 from app.services.storage_service import LocalStorageService
 
 logger = logging.getLogger(__name__)
+_FALLBACK_LEGACY_CONVERTER = NudiConverter()
 
 
 class ConversionPipeline:
@@ -58,12 +60,18 @@ class ConversionPipeline:
         batch_index = 0
 
         try:
-            garbled_unicode_fonts = self._detect_garbled_unicode_fonts(doc)
+            garbled_unicode_fonts, legacy_fonts = self._detect_document_font_hints(doc)
             if garbled_unicode_fonts:
                 logger.info(
                     "Job %s detected broken /ToUnicode Kannada fonts; routing matching pages to OCR: %s",
                     job.id,
                     sorted(garbled_unicode_fonts),
+                )
+            if legacy_fonts:
+                logger.info(
+                    "Job %s auto-detected legacy BRH/Nudi fonts by content: %s",
+                    job.id,
+                    sorted(legacy_fonts),
                 )
 
             for idx in range(total_pages):
@@ -74,6 +82,7 @@ class ConversionPipeline:
                     page_no,
                     min_char_threshold=self.settings.ocr_min_char_threshold,
                     forced_ocr_fonts=garbled_unicode_fonts,
+                    forced_legacy_fonts=legacy_fonts,
                 )
                 detected_fonts.update(inspected.font_counts)
 
@@ -152,19 +161,21 @@ class ConversionPipeline:
         )
         return output_path
 
-    def _detect_garbled_unicode_fonts(self, doc) -> set[str]:
-        """Pre-scan pages to identify non-legacy fonts emitting broken Kannada Unicode."""
+    def _detect_document_font_hints(self, doc) -> tuple[set[str], set[str]]:
+        """Pre-scan pages for broken Kannada Unicode fonts and unnamed BRH/Nudi legacy fonts."""
         garbled_fonts: set[str] = set()
+        legacy_fonts: set[str] = set()
         for idx in range(doc.page_count):
             inspected = inspect_page(
                 doc[idx], idx + 1, min_char_threshold=self.settings.ocr_min_char_threshold
             )
+            legacy_fonts.update(inspected.auto_detected_legacy_fonts)
             if not inspected.has_garbled_unicode:
                 continue
             for span in inspected.spans:
                 if not span.is_legacy and contains_kannada_unicode(span.text):
                     garbled_fonts.add(span.font)
-        return garbled_fonts
+        return garbled_fonts, legacy_fonts
 
     def _process_single_page(
         self,
@@ -256,7 +267,8 @@ class ConversionPipeline:
             return text, Counter()
         converter = get_converter_for_font(font_name)
         if converter is None:
-            return text, Counter()
+            # Content-based fallback for unnamed legacy BRH/Nudi WinAnsi fonts
+            converter = _FALLBACK_LEGACY_CONVERTER
         res = converter.convert(text)
         return res.unicode_text, res.unmapped_tokens
 

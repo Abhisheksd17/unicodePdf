@@ -2,7 +2,13 @@ import pytest
 
 from app.converters.registry import get_converter_for_font, normalize_font_name
 from app.db.models import PageRoute
-from app.pdf.inspector import TextSpan, inspect_page, is_garbled_kannada_unicode
+from app.pdf.inspector import (
+    TextSpan,
+    inspect_page,
+    is_garbled_kannada_unicode,
+    is_legacy_brh_nudi_text,
+)
+from app.services.conversion_pipeline import ConversionPipeline
 from app.pdf.layout_reconstructor import group_spans_into_paragraphs
 
 
@@ -236,3 +242,67 @@ def test_nudi_chidambara_rahasya_verified_text_and_spacing() -> None:
         conv.convert(merged).unicode_text
         == "ವಿಶ್ವಕನ್ನಡ ರಚನಾತ್ಮಕ ಅಧ್ಯಕ್ಷತೆಯಲ್ಲಿ ವಿದ್ವಾಂಸ ಲಕ್ಕಪ್ಪಗೌಡ ಹೆಗ್ಗುರಿ"
     )
+
+
+def test_content_based_legacy_brh_nudi_detection_and_fallback() -> None:
+    assert is_legacy_brh_nudi_text("azÀA§gÀ gÀºÀ¸Àå") is True
+    assert is_legacy_brh_nudi_text("PÉ.¦. ¥ÀÇtðZÀAzÀæ vÉÃd¹é") is True
+    assert is_legacy_brh_nudi_text("PÀ£ÀßqÀ ªÀÄvÀÄÛ ¸ÀA¸ÀÌøw E¯ÁSÉ") is True
+    assert is_legacy_brh_nudi_text("CHIDAMBARA RAHASYA : A Novel Written by K.P. Tejasvi.") is False
+    assert is_legacy_brh_nudi_text("Café résumé naïve façade château élève à Paris!") is False
+    assert is_legacy_brh_nudi_text("Überstraße für größere Büros in München.") is False
+    assert is_legacy_brh_nudi_text("El señor mañana estará aquí en España.") is False
+    assert is_legacy_brh_nudi_text("ಚಿದಂಬರ ರಹಸ್ಯ ಕನ್ನಡ") is False
+
+    class _FakeRect:
+        width = 595.0
+        height = 842.0
+
+    class _FakePage:
+        rect = _FakeRect()
+
+        def get_text(self, mode: str, flags: int = 0) -> dict:
+            return {
+                "blocks": [
+                    {
+                        "type": 0,
+                        "lines": [
+                            {
+                                "spans": [
+                                    {
+                                        "text": "CHIDAMBARA RAHASYA",
+                                        "font": "TimesNewRoman",
+                                        "size": 12.0,
+                                        "bbox": (0.0, 0.0, 120.0, 12.0),
+                                    }
+                                ]
+                            },
+                            {
+                                "spans": [
+                                    {
+                                        "text": "PÀ£ÀßqÀ ªÀÄvÀÄÛ ¸ÀA¸ÀÌøw E¯ÁSÉ",
+                                        "font": "ABCDEF+UnknownLegacyFont",
+                                        "size": 12.0,
+                                        "bbox": (0.0, 20.0, 150.0, 32.0),
+                                    }
+                                ]
+                            },
+                        ],
+                    }
+                ]
+            }
+
+        def get_images(self, full: bool = False) -> list:
+            return []
+
+    inspected = inspect_page(_FakePage(), 2)
+    assert inspected.route == PageRoute.LEGACY_MAP
+    assert inspected.auto_detected_legacy_fonts == {"UnknownLegacyFont"}
+    assert inspected.spans[0].is_legacy is False
+    assert inspected.spans[1].is_legacy is True
+
+    converted, unmapped = ConversionPipeline._convert_text(
+        inspected.spans[1].font, inspected.spans[1].text, inspected.spans[1].is_legacy
+    )
+    assert converted == "ಕನ್ನಡ ಮತ್ತು ಸಂಸ್ಕೃತಿ ಇಲಾಖೆ"
+    assert not unmapped

@@ -19,6 +19,17 @@ _GARBLED_MIN_KANNADA_CHARS = 20
 _GARBLED_MIN_INVALID_HITS = 2
 _GARBLED_MIN_INVALID_RATIO = 0.005
 
+# Distinctive BRH/Nudi WinAnsi syllable patterns that do not appear in normal Latin/English
+# prose (e.g. "azÀA§gÀ", "PÉ.¦.", "¥ÀÇtð", "¸ÀA¸ÀÌøw"). Allows converting Nudi/Baraha PDFs
+# even when the embedded font name is renamed or lacks "BRH"/"Nudi".
+_BRH_NUDI_MARKER_RE = re.compile(
+    r"[A-Za-z§¨ª£¥±µ¸º¼¬«©¦¤¢¯°²¶¹»½][ÀÁÂÃÄÅÆÇÈÉÊËïðø]"
+    r"|[§¨ª£¥±µ¸º¼¬«©¦¤¢¯°²¶¹»½][sÌÎÑÒÓÔÕÖ×ØÚÛÜÝÞßàâãäåæçèéëìíî]"
+    r"|[ÀÁÄÅÉ][ÌÎÑÒÓÔÕÖ×ØÚÛÜÝÞßàâãäåæçèéëìíî]"
+)
+_BRH_NUDI_MIN_HITS = 2
+_BRH_NUDI_MIN_RATIO = 0.08
+
 
 @dataclass
 class TextSpan:
@@ -40,6 +51,7 @@ class InspectedPage:
     spans: list[TextSpan] = field(default_factory=list)
     font_counts: Counter[str] = field(default_factory=Counter)
     has_garbled_unicode: bool = False
+    auto_detected_legacy_fonts: set[str] = field(default_factory=set)
 
 
 def contains_kannada_unicode(text: str) -> bool:
@@ -65,6 +77,17 @@ def is_garbled_kannada_unicode(text: str) -> bool:
     return (invalid_hits / kannada_chars) >= _GARBLED_MIN_INVALID_RATIO
 
 
+def is_legacy_brh_nudi_text(text: str) -> bool:
+    """Detect raw BRH/Nudi WinAnsi Kannada text even when font name is unrecognized."""
+    if contains_kannada_unicode(text):
+        return False
+    hits = len(_BRH_NUDI_MARKER_RE.findall(text))
+    non_ws = sum(1 for ch in text if not ch.isspace())
+    if non_ws == 0 or hits < _BRH_NUDI_MIN_HITS:
+        return False
+    return (hits / non_ws) >= _BRH_NUDI_MIN_RATIO
+
+
 def _extract_page_dict(page) -> dict:
     try:
         import fitz
@@ -81,12 +104,14 @@ def inspect_page(
     *,
     min_char_threshold: int = 15,
     forced_ocr_fonts: set[str] | None = None,
+    forced_legacy_fonts: set[str] | None = None,
 ) -> InspectedPage:
     """Inspect a PyMuPDF page and classify it as legacy, Unicode, mixed, or OCR."""
     page_dict = _extract_page_dict(page)
     spans: list[TextSpan] = []
     font_counts: Counter[str] = Counter()
     unicode_kannada_fonts: set[str] = set()
+    auto_detected_legacy_fonts: set[str] = set()
     unicode_parts: list[str] = []
     total_non_ws_chars = 0
     has_legacy = False
@@ -109,6 +134,12 @@ def inspect_page(
                     font_counts[font_name] += stripped_len
 
                 is_legacy = get_converter_for_font(font_name) is not None
+                if not is_legacy and stripped_len:
+                    if forced_legacy_fonts and font_name in forced_legacy_fonts:
+                        is_legacy = True
+                    elif is_legacy_brh_nudi_text(text):
+                        is_legacy = True
+                        auto_detected_legacy_fonts.add(font_name)
                 if is_legacy and stripped_len:
                     has_legacy = True
                 elif contains_kannada_unicode(text):
@@ -175,4 +206,5 @@ def inspect_page(
         spans=spans,
         font_counts=font_counts,
         has_garbled_unicode=has_garbled_unicode,
+        auto_detected_legacy_fonts=auto_detected_legacy_fonts,
     )
