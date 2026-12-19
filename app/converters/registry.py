@@ -3,6 +3,7 @@ import re
 from app.converters.base import BaseLegacyConverter
 from app.converters.brh_kannada_rn import BRHKannadaRNConverter
 from app.converters.brh_kasturi import BRHKasturiConverter
+from app.converters.nudi import NudiConverter
 
 # Strips 6-letter PDF font subset tag prefixes like "DOBMOP+BRHKasturi"
 _SUBSET_PREFIX_RE = re.compile(r"^[A-Z]{6}\+")
@@ -10,6 +11,7 @@ _SUBSET_PREFIX_RE = re.compile(r"^[A-Z]{6}\+")
 _CONVERTERS: dict[str, BaseLegacyConverter] = {
     "brhkasturi": BRHKasturiConverter(),
     "brhkannadarn": BRHKannadaRNConverter(),
+    "nudi": NudiConverter(),
 }
 
 

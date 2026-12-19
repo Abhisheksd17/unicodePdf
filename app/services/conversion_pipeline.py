@@ -16,7 +16,7 @@ from app.pdf.generator_weasyprint import (
     merge_pdf_parts,
     render_html_batch_to_pdf,
 )
-from app.pdf.inspector import InspectedPage, inspect_page
+from app.pdf.inspector import InspectedPage, contains_kannada_unicode, inspect_page
 from app.pdf.layout_reconstructor import group_spans_into_paragraphs
 from app.pdf.validator import verify_output_pdf_unicode
 from app.services.storage_service import LocalStorageService
@@ -52,11 +52,22 @@ class ConversionPipeline:
         batch_index = 0
 
         try:
+            garbled_unicode_fonts = self._detect_garbled_unicode_fonts(doc)
+            if garbled_unicode_fonts:
+                logger.info(
+                    "Job %s detected broken /ToUnicode Kannada fonts; routing matching pages to OCR: %s",
+                    job.id,
+                    sorted(garbled_unicode_fonts),
+                )
+
             for idx in range(total_pages):
                 page_no = idx + 1
                 t0 = time.perf_counter()
                 inspected = inspect_page(
-                    doc[idx], page_no, min_char_threshold=self.settings.ocr_min_char_threshold
+                    doc[idx],
+                    page_no,
+                    min_char_threshold=self.settings.ocr_min_char_threshold,
+                    forced_ocr_fonts=garbled_unicode_fonts,
                 )
                 detected_fonts.update(inspected.font_counts)
 
@@ -112,6 +123,20 @@ class ConversionPipeline:
             unmapped_chars_count=total_unmapped,
         )
         return output_path
+
+    def _detect_garbled_unicode_fonts(self, doc) -> set[str]:
+        """Pre-scan pages to identify non-legacy fonts emitting broken Kannada Unicode."""
+        garbled_fonts: set[str] = set()
+        for idx in range(doc.page_count):
+            inspected = inspect_page(
+                doc[idx], idx + 1, min_char_threshold=self.settings.ocr_min_char_threshold
+            )
+            if not inspected.has_garbled_unicode:
+                continue
+            for span in inspected.spans:
+                if not span.is_legacy and contains_kannada_unicode(span.text):
+                    garbled_fonts.add(span.font)
+        return garbled_fonts
 
     def _process_single_page(
         self,

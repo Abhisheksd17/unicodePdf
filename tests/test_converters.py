@@ -1,15 +1,19 @@
 import pytest
 
 from app.converters.registry import get_converter_for_font, normalize_font_name
-from app.pdf.inspector import TextSpan
+from app.db.models import PageRoute
+from app.pdf.inspector import TextSpan, inspect_page, is_garbled_kannada_unicode
 from app.pdf.layout_reconstructor import group_spans_into_paragraphs
 
 
 def test_font_subset_normalization() -> None:
     assert normalize_font_name("DOBMOP+BRHKasturi") == "BRHKasturi"
     assert normalize_font_name("BRHKannadaRN") == "BRHKannadaRN"
+    assert normalize_font_name("ABCDEF+Nudi01e") == "Nudi01e"
     assert get_converter_for_font("DOBMOP+BRHKasturi") is not None
     assert get_converter_for_font("BRHKannadaRN") is not None
+    assert get_converter_for_font("ABCDEF+Nudi01e") is not None
+    assert get_converter_for_font("Nudi-04-e") is not None
     assert get_converter_for_font("NotoSansKannada-Regular") is None
 
 
@@ -73,6 +77,11 @@ def test_brh_kannada_rn_verified_words_and_mixed_digits() -> None:
         ("czÀæ", "ಛಿದ್ರ"),
         ("PÀApÃeÉÆÃ¬Ä¸À", "ಕಂಠೀಜೋಯಿಸ"),
         ("±Á¹ÛçUÀ¼ÀÄ", "ಶಾಸ್ತ್ರಿಗಳು"),
+        # ಯೆ / ಯೇ syllable variants (AiÉÄ / 0iÉÄ must not collapse to ಯು)
+        ("QæAiÉÄ", "ಕ್ರಿಯೆ"),
+        ("zÀ°èAiÉÄÃ", "ದಲ್ಲಿಯೇ"),
+        ("UÁzÉ0iÉÄÃ", "ಗಾದೆಯೇ"),
+        ("CAwÃAiÉÄÃ£ÉÆÃ", "ಅಂತೀಯೇನೋ"),
     ],
 )
 def test_complex_conjuncts_and_rare_glyphs(legacy: str, expected: str) -> None:
@@ -109,3 +118,135 @@ def test_unmapped_glyphs_are_tracked() -> None:
     res = conv.convert("UÀ§ñ")
     assert res.unmapped_count == 1
     assert res.unmapped_tokens["ñ"] == 1
+
+
+def test_mid_cluster_space_collapsing_in_legacy_spans() -> None:
+    conv = get_converter_for_font("BRHKannadaRN")
+    assert conv is not None
+
+    spans = [
+        TextSpan(
+            "¤° è¹zÀ ªÀ»¹¢ Ã¤ §Ä¢ Þ±ÀQÛ",
+            "BRHKannadaRN",
+            11.0,
+            (0, 0, 120, 12),
+            line_no=0,
+            block_no=0,
+            is_legacy=True,
+        ),
+    ]
+    paragraphs = group_spans_into_paragraphs(spans)
+    assert len(paragraphs) == 1
+    merged_legacy = "".join(seg.text for seg in paragraphs[0])
+    assert merged_legacy == "¤°è¹zÀ ªÀ»¹¢Ã¤ §Ä¢Þ±ÀQÛ"
+    assert conv.convert(merged_legacy).unicode_text == "ನಿಲ್ಲಿಸಿದ ವಹಿಸಿದೀನಿ ಬುದ್ಧಿಶಕ್ತಿ"
+
+
+def test_garbled_kannada_unicode_detection_and_ocr_routing() -> None:
+    # Real broken /ToUnicode text extracted from Samskara PDF
+    garbled = (
+        "ಒಣಗಿ ಮರ್ುರುಟಿದ ಭಾಗಿೀರಥಿಯ ಕೀಚುಗಾಯಿ ದೆೀಹಕ್ಕೆಕಾ ಸ್ಕಾನುನ್ನ ಮಾಡಿಸ, "
+        "ಮರ್ಡಿಯುಡಿಸ, ಯಥಾವತ್ಸಾತಗಿ ಪೂಜೆ ನೆೈವೆೀದಾಯದಿಗಳು"
+    )
+    clean = (
+        "ಒಣಗಿ ಮುರುಟಿದ ಭಾಗೀರಥಿಯ ಕೀಚುಗಾಯಿ ದೇಹಕ್ಕೆ ಸ್ನಾನ ಮಾಡಿಸಿ, "
+        "ಮಡಿಯುಡಿಸಿ, ಯಥಾವತ್ತಾಗಿ ಪೂಜೆ ನೈವೇದ್ಯಾದಿಗಳು ವಿಮರ್ಶೆ ಪರಾಮರ್ಶೆ"
+    )
+    assert is_garbled_kannada_unicode(garbled) is True
+    assert is_garbled_kannada_unicode(clean) is False
+    assert is_garbled_kannada_unicode("Hello world 12345") is False
+
+    class _FakeRect:
+        width = 595.0
+        height = 842.0
+
+    class _FakePage:
+        rect = _FakeRect()
+
+        def __init__(self, text: str, font: str) -> None:
+            self._text = text
+            self._font = font
+
+        def get_text(self, mode: str) -> dict:
+            assert mode == "dict"
+            return {
+                "blocks": [
+                    {
+                        "type": 0,
+                        "lines": [
+                            {
+                                "spans": [
+                                    {
+                                        "text": self._text,
+                                        "font": self._font,
+                                        "size": 12.0,
+                                        "bbox": (0.0, 0.0, 100.0, 12.0),
+                                    }
+                                ]
+                            }
+                        ],
+                    }
+                ]
+            }
+
+        def get_images(self, full: bool = False) -> list:
+            return []
+
+    garbled_inspected = inspect_page(_FakePage(garbled, "ABCDEF+BrokenKannada"), 2)
+    assert garbled_inspected.has_garbled_unicode is True
+    assert garbled_inspected.route == PageRoute.OCR
+
+    # Title page with no invalid matra pairs still routes to OCR when its font is tainted
+    title_text = "ಸಂಸ್ಕಾಕಾರ ಯು ಆರ್ ಅನಂತಮೂರ್ತಿರ ಅಧ್ಯಯನ್ನ-ಪರಾಮರ್ಶೆರ್ಶೆಗೆ"
+    title_inspected = inspect_page(
+        _FakePage(title_text, "ABCDEF+BrokenKannada"),
+        1,
+        forced_ocr_fonts={"BrokenKannada"},
+    )
+    assert title_inspected.route == PageRoute.OCR
+
+    # Clean Unicode Kannada stays on UNICODE_PASSTHROUGH
+    clean_inspected = inspect_page(_FakePage(clean, "NotoSansKannada"), 1)
+    assert clean_inspected.has_garbled_unicode is False
+    assert clean_inspected.route == PageRoute.UNICODE_PASSTHROUGH
+
+
+def test_nudi_chidambara_rahasya_verified_text_and_spacing() -> None:
+    conv = get_converter_for_font("ABCDEF+Nudi01e")
+    assert conv is not None
+
+    samples = [
+        ("azÀA§gÀ gÀºÀ¸Àå", "ಚಿದಂಬರ ರಹಸ್ಯ"),
+        ("PÉ.¦. ¥ÀÇtðZÀAzÀæ vÉÃd¹é", "ಕೆ.ಪಿ. ಪೂರ್ಣಚಂದ್ರ ತೇಜಸ್ವಿ"),
+        ("PÀ£ÀßqÀ ªÀÄvÀÄÛ ¸ÀA¸ÀÌøw E¯ÁSÉ", "ಕನ್ನಡ ಮತ್ತು ಸಂಸ್ಕೃತಿ ಇಲಾಖೆ"),
+        ("®QëöäÃ£ÁgÁAiÀÄt ¨sÀlÖ", "ಲಕ್ಷ್ಮೀನಾರಾಯಣ ಭಟ್ಟ"),
+        ("PÀÈvÀdÕvÉUÀ¼ÀÄ", "ಕೃತಜ್ಞತೆಗಳು"),
+        ("¥ÀÉÇæ. J¯ï.J¸ï.", "ಪ್ರೊ. ಎಲ್.ಎಸ್."),
+        ("gÀªÉÄÃ±ï ©.gÀhÄ¼ÀQ", "ರಮೇಶ್ ಬಿ.ಝಳಕಿ"),
+        ("¹jUÀ£ÀßqÀA UÉ¯ÉÎ!", "ಸಿರಿಗನ್ನಡಂ ಗೆಲ್ಗೆ!"),
+        ("``«±ÀéPÀ£ÀßqÀ ¸ÀªÉÄäÃ¼À£À’’", "''ವಿಶ್ವಕನ್ನಡ ಸಮ್ಮೇಳನ’’"),
+        ("100 + 256", "100 + 256"),
+    ]
+    for legacy, expected in samples:
+        res = conv.convert(legacy)
+        assert res.unicode_text == expected
+        assert res.unmapped_count == 0
+
+    spaced_spans = [
+        TextSpan(
+            "«±À éPÀ£ÀßqÀ gÀZÀ£ÁvÀ äPÀ Cz sÀ åPÀëvÉAiÀÄ°è «zÁ éA¸À ®PÀÌ¥À àUËqÀ ºÉUÀÄ Îj",
+            "Nudi01e",
+            11.0,
+            (0, 0, 200, 12),
+            line_no=0,
+            block_no=0,
+            is_legacy=True,
+        ),
+    ]
+    paragraphs = group_spans_into_paragraphs(spaced_spans)
+    assert len(paragraphs) == 1
+    merged = "".join(seg.text for seg in paragraphs[0])
+    assert (
+        conv.convert(merged).unicode_text
+        == "ವಿಶ್ವಕನ್ನಡ ರಚನಾತ್ಮಕ ಅಧ್ಯಕ್ಷತೆಯಲ್ಲಿ ವಿದ್ವಾಂಸ ಲಕ್ಕಪ್ಪಗೌಡ ಹೆಗ್ಗುರಿ"
+    )

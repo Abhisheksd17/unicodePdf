@@ -1,10 +1,15 @@
 from dataclasses import dataclass
+import re
 
 from app.pdf.inspector import TextSpan
 
-# Legacy BRH ottakshara / matra / aspirate continuation characters that frequently start
-# the next PDF line when a long word wraps across lines (e.g. "¤°\nè¹zÀ", "UÁæªÀ\nÄzÀ").
-_LEGACY_CLUSTER_CONTINUATIONS = frozenset("ÀÁÂÄÅÆÇÈÉÊÌÍÎÏïÛßàåæèisüð")
+# Legacy BRH ottakshara / matra / lengthen / aspirate continuation characters that cannot
+# start a valid syllable and may follow a line wrap (e.g. "¤°\nè¹zÀ") or a PyMuPDF-synthesized
+# kerning space (e.g. "¤° è¹zÀ", "ªÀ»¹¢ Ã¤", "§Ä¢ Þ±ÀQÛ").
+_LEGACY_CLUSTER_MODIFIERS = "ÀÁÂÃÄÅÆÇÈÉÊËÌÎÑÒÓÔÕÖ×ØÚÛÜÝÞßàâãäåæçèéëìíîïüðø"
+_LEGACY_CLUSTER_CONTINUATIONS = frozenset(_LEGACY_CLUSTER_MODIFIERS + "is")
+_MID_CLUSTER_SPACE_RE = re.compile(rf"(\S) ([{re.escape(_LEGACY_CLUSTER_MODIFIERS)}])")
+_MID_ASPIRATE_SPACE_RE = re.compile(r"([z¨¥q]) s")
 
 
 @dataclass
@@ -71,6 +76,10 @@ def group_spans_into_paragraphs(spans: list[TextSpan]) -> list[list[SpanSegment]
         ordered_lines = [lines_dict[line_no] for line_no in sorted(lines_dict.keys())]
         segments = _join_lines_preserving_clusters(ordered_lines)
         if any(seg.text.strip() for seg in segments):
+            for seg in segments:
+                if seg.is_legacy:
+                    seg.text = _MID_CLUSTER_SPACE_RE.sub(r"\1\2", seg.text)
+                    seg.text = _MID_ASPIRATE_SPACE_RE.sub(r"\1s", seg.text)
             paragraphs.append(segments)
 
     return paragraphs
