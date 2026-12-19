@@ -6,12 +6,13 @@ from app.pdf.inspector import TextSpan
 # Complete set of BRH dependent glyphs (matras, ottaksharas, arkavattu, mahaprana,
 # anusvara/visarga, joiners, and post-base modifiers) that can NEVER begin a Kannada word.
 _LEGACY_CLUSTER_CONTINUATIONS_STR = (
-    "ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÕÖ×ØÚÛÜÝÞßàâãäåæçèéëìíîïðö÷üAB"
+    "ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÕÖ×ØÚÛÜÝÞßàâãäåæçèéëìíîïðö÷øüAB"
 )
 LEGACY_CLUSTER_CONTINUATIONS = frozenset(_LEGACY_CLUSTER_CONTINUATIONS_STR)
 _SPACE_BEFORE_CONTINUATION_RE = re.compile(
     r"[ \t]+(?=[" + re.escape(_LEGACY_CLUSTER_CONTINUATIONS_STR) + r"])"
 )
+_MID_ASPIRATE_SPACE_RE = re.compile(r"([z¨¥q])[ \t]+s")
 _SENTENCE_END_PUNCT = frozenset(".!?,:;\"')")
 
 
@@ -113,6 +114,7 @@ def _join_lines_preserving_clusters(lines: list[list[TextSpan]]) -> list[SpanSeg
     for seg in merged:
         if seg.is_legacy:
             seg.text = _SPACE_BEFORE_CONTINUATION_RE.sub("", seg.text)
+            seg.text = _MID_ASPIRATE_SPACE_RE.sub(r"\1s", seg.text)
     return merged
 
 

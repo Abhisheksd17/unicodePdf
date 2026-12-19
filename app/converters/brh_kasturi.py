@@ -154,6 +154,7 @@ SHARED_BRH_WINANSI_TOKENS: dict[str, TokenSpec] = {
     "Æ": TokenSpec(TokenKind.OO_OR_O),
     "Ç": TokenSpec(TokenKind.OO_OR_O),
     "È": TokenSpec(TokenKind.MATRA, "ೃ"),
+    "ø": TokenSpec(TokenKind.MATRA, "ೃ"),
     "É": TokenSpec(TokenKind.MATRA, "ೆ"),
     "Ê": TokenSpec(TokenKind.AI_MODIFIER),
     "Ë": TokenSpec(TokenKind.MATRA, "ೌ"),

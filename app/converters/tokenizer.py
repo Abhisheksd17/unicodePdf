@@ -111,10 +111,10 @@ class BarahaLegacyEngine:
                 if ch.isascii() and (
                     ch.isdigit()
                     or ch.isspace()
-                    or ch in ".,;:!?()-/\"'[]=`>|~"
+                    or ch in ".,;:!?()-+/\"'[]=`>|~"
                 ):
                     output.append(ch)
-                elif ch in "\n\r\t ":
+                elif ch in "\n\r\t ‘’“”–—":
                     output.append(ch)
                 else:
                     unmapped[ch] += 1
